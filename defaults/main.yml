@@ -15,6 +15,7 @@ zabbix_servers:
 
 # Agent config
 zabbix_agent_conf: /etc/zabbix/zabbix_agentd.conf
+zabbix_agent_validate_command: /usr/sbin/zabbix_agentd -c %s -t agent.ping
 zabbix_service_name: zabbix-agent
 
 # Data directory

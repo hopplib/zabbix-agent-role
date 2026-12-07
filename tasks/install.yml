@@ -37,3 +37,4 @@
   ansible.builtin.apt:
     name: zabbix-agent
     state: present
+    policy_rc_d: 101

@@ -1,24 +1,25 @@
 ---
-- name: Configure passive Server list
-  ansible.builtin.lineinfile:
-    path: "{{ zabbix_agent_conf }}"
-    regexp: '^Server='
-    line: "Server={{ zabbix_servers | join(',') }}"
-    create: no
-  notify: restart zabbix-agent
+- name: Read the existing Zabbix Agent configuration
+  ansible.builtin.slurp:
+    src: "{{ zabbix_agent_conf }}"
+  register: zabbix_agent_config
+  no_log: true
 
-- name: Configure active ServerActive list
-  ansible.builtin.lineinfile:
+- name: Read the permissions of the existing Zabbix Agent configuration
+  ansible.builtin.stat:
     path: "{{ zabbix_agent_conf }}"
-    regexp: '^ServerActive='
-    line: "ServerActive={{ zabbix_servers | join(',') }}"
-    create: no
-  notify: restart zabbix-agent
+    follow: true
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: zabbix_agent_config_stat
 
-- name: Set Hostname in agent config
-  ansible.builtin.lineinfile:
-    path: "{{ zabbix_agent_conf }}"
-    regexp: '^Hostname='
-    line: "Hostname={{ zabbix_hostname }}"
-    create: no
+- name: Validate and apply the Zabbix Agent configuration
+  ansible.builtin.template:
+    src: zabbix_agentd.conf.j2
+    dest: "{{ zabbix_agent_conf }}"
+    follow: true
+    mode: "{{ zabbix_agent_config_stat.stat.mode }}"
+    validate: "{{ zabbix_agent_validate_command }}"
+  diff: false
   notify: restart zabbix-agent
