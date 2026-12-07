@@ -1,10 +1,10 @@
 ---
 galaxy_info:
   role_name: zabbix_agent
-  author: your_name
+  author: hopplib
   description: Install and configure Zabbix Agent 6.0.x on Ubuntu
   license: MIT
-  min_ansible_version: "2.9"
+  min_ansible_version: "2.19"
   platforms:
     - name: Ubuntu
       versions:

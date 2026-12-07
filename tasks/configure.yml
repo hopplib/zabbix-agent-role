@@ -1,24 +1,39 @@
 ---
-- name: Configure passive Server list
-  ansible.builtin.lineinfile:
-    path: "{{ zabbix_agent_conf }}"
-    regexp: '^Server='
-    line: "Server={{ zabbix_servers | join(',') }}"
-    create: no
-  notify: restart zabbix-agent
+- name: Validate Zabbix Agent inputs
+  ansible.builtin.assert:
+    that:
+      - zabbix_passive_servers is sequence and zabbix_passive_servers is not string and zabbix_passive_servers is not mapping
+      - zabbix_active_servers is sequence and zabbix_active_servers is not string and zabbix_active_servers is not mapping
+      - zabbix_passive_servers | length > 0 or zabbix_active_servers | length > 0
+      - zabbix_endpoints | reject('string') | list | length == 0
+      - zabbix_endpoints | reject('match', '[^\r\n]*\S[^\r\n]*\\Z') | list | length == 0
+      - zabbix_hostname is string and zabbix_hostname | length <= 2048
+      - zabbix_hostname is match('[A-Za-z0-9._ -]{1,128}(,[A-Za-z0-9._ -]{1,128})*\\Z')
+    fail_msg: Set at least one mode's server list with non-empty addresses and supply a valid Zabbix hostname.
+  vars:
+    zabbix_endpoints: "{{ (zabbix_passive_servers | list) + (zabbix_active_servers | list) }}"
 
-- name: Configure active ServerActive list
-  ansible.builtin.lineinfile:
-    path: "{{ zabbix_agent_conf }}"
-    regexp: '^ServerActive='
-    line: "ServerActive={{ zabbix_servers | join(',') }}"
-    create: no
-  notify: restart zabbix-agent
+- name: Read the existing Zabbix Agent configuration
+  ansible.builtin.slurp:
+    src: "{{ zabbix_agent_conf }}"
+  register: zabbix_agent_config
+  no_log: true
 
-- name: Set Hostname in agent config
-  ansible.builtin.lineinfile:
+- name: Read the permissions of the existing Zabbix Agent configuration
+  ansible.builtin.stat:
     path: "{{ zabbix_agent_conf }}"
-    regexp: '^Hostname='
-    line: "Hostname={{ zabbix_hostname }}"
-    create: no
+    follow: true
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: zabbix_agent_config_stat
+
+- name: Validate and apply the Zabbix Agent configuration
+  ansible.builtin.template:
+    src: zabbix_agentd.conf.j2
+    dest: "{{ zabbix_agent_conf }}"
+    follow: true
+    mode: "{{ zabbix_agent_config_stat.stat.mode }}"
+    validate: "{{ zabbix_agent_validate_command }}"
+  diff: false
   notify: restart zabbix-agent

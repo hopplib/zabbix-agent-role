@@ -1,0 +1,136 @@
+---
+- name: Verify the installed Zabbix Agent
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    agent_config_path: /etc/zabbix/zabbix_agentd.conf
+    zabbix_servers:
+      - "127.0.0.1"
+    zabbix_hostname: zabbix-role-test
+  tasks:
+    - name: Gather service status
+      ansible.builtin.service_facts:
+
+    - name: Read the agent version
+      ansible.builtin.command: /usr/sbin/zabbix_agentd --version
+      changed_when: false
+      register: agent_version
+
+    - name: Verify the agent version and service
+      ansible.builtin.assert:
+        that:
+          - "'(Zabbix) 6.0.' in agent_version.stdout"
+          - ansible_facts.services['zabbix-agent.service'].state == 'running'
+          - ansible_facts.services['zabbix-agent.service'].status == 'enabled'
+
+    - name: Record the working configuration
+      ansible.builtin.stat:
+        path: "{{ agent_config_path }}"
+      register: working_config
+
+    - name: Check that the role rejects an invalid active server port
+      block:
+        - name: Try to apply an invalid configuration
+          ansible.builtin.include_role:
+            name: zabbix_agent
+            tasks_from: configure
+          vars:
+            zabbix_active_servers:  # noqa: var-naming[no-role-prefix]
+              - "127.0.0.1:invalid"
+
+        - name: Fail if the configuration was accepted
+          ansible.builtin.fail:
+            msg: The role accepted an invalid active server port.
+
+      rescue:
+        - name: Check that the agent validator rejected the candidate
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg == 'failed to validate'
+
+    - name: Read the config after rejection
+      ansible.builtin.stat:
+        path: "{{ agent_config_path }}"
+      register: rejected_config
+
+    - name: Verify the working config was not modified
+      ansible.builtin.assert:
+        that:
+          - rejected_config.stat.checksum == working_config.stat.checksum
+
+    - name: Create a local include file
+      ansible.builtin.copy:
+        content: "# Local Zabbix settings\n"
+        dest: /etc/zabbix/role-integration.conf
+        mode: "0644"
+
+    - name: Add local configuration and duplicate settings for migration
+      ansible.builtin.blockinfile:
+        path: "{{ agent_config_path }}"
+        group: zabbix
+        mode: "0640"
+        marker: "# {mark} LOCAL SETTINGS"
+        block: |
+          Include=/etc/zabbix/role-integration.conf
+          StartAgents=1
+           Server = 192.0.2.10
+          Hostname = stale-host
+
+    - name: Switch to active-only checks
+      ansible.builtin.include_role:
+        name: zabbix_agent
+        tasks_from: configure
+      vars:
+        zabbix_passive_servers: []  # noqa: var-naming[no-role-prefix]
+
+    - name: Apply the active-only configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that passive connections are disabled
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: 10050
+        state: stopped
+        timeout: 10
+
+    - name: Switch to passive-only checks
+      ansible.builtin.include_role:
+        name: zabbix_agent
+        tasks_from: configure
+      vars:
+        zabbix_active_servers: []  # noqa: var-naming[no-role-prefix]
+
+    - name: Apply the passive-only configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that passive connections are enabled again
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: 10050
+        state: started
+        timeout: 10
+
+    - name: Read the migrated config
+      ansible.builtin.slurp:
+        src: "{{ agent_config_path }}"
+      register: migrated_config
+
+    - name: Read the migrated config permissions
+      ansible.builtin.stat:
+        path: "{{ agent_config_path }}"
+      register: migrated_permissions
+
+    - name: Verify the migrated config and permissions
+      ansible.builtin.assert:
+        that:
+          - "'StartAgents=1' in config"
+          - "'StartAgents=0' not in config"
+          - "'Include=/etc/zabbix/role-integration.conf' in config"
+          - "'stale-host' not in config"
+          - "'192.0.2.10' not in config"
+          - "'ServerActive=' in config.splitlines()"
+          - migrated_permissions.stat.mode == '0640'
+          - migrated_permissions.stat.gr_name == 'zabbix'
+      vars:
+        config: "{{ migrated_config.content | b64decode }}"

@@ -1,15 +1,40 @@
 ---
+- name: Check that the host runs a supported Ubuntu release
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.get('distribution') == 'Ubuntu'
+      - ansible_facts.get('distribution_release') in ['focal', 'jammy']
+    fail_msg: Zabbix Agent is supported on Ubuntu 20.04 (focal) and 22.04 (jammy). Gather facts before running the role.
+
 - name: Install Zabbix repository package
   ansible.builtin.apt:
     deb: "{{ zabbix_repo_deb_url }}"
     state: present
+  register: zabbix_repo_package
 
-- name: Update apt cache after adding repo
-  ansible.builtin.apt:
-    update_cache: yes
+- name: Check whether Zabbix Agent is installed
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - dpkg-query
+      - --show
+      - "--showformat=${db:Status-Status}"
+      - zabbix-agent
+  register: zabbix_installed_package
   changed_when: false
+  failed_when: zabbix_installed_package.rc not in [0, 1]
+  check_mode: false
+
+- name: Refresh the APT cache when needed
+  ansible.builtin.apt:
+    update_cache: true
+    # Also refresh when retrying an install that stopped after adding the repository.
+    cache_valid_time: >-
+      {{ 0 if zabbix_repo_package.changed or zabbix_installed_package.stdout != 'installed'
+         else zabbix_apt_cache_valid_time }}
 
 - name: Install Zabbix Agent
   ansible.builtin.apt:
     name: zabbix-agent
     state: present
+    policy_rc_d: 101

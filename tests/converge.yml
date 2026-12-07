@@ -1,0 +1,10 @@
+---
+- name: Install Zabbix Agent in the test container
+  hosts: all
+  become: true
+  vars:
+    zabbix_servers:
+      - "127.0.0.1"
+    zabbix_hostname: zabbix-role-test
+  roles:
+    - zabbix_agent

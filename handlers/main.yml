@@ -1,5 +1,6 @@
 ---
-- name: restart zabbix-agent
+- name: Restart Zabbix Agent
+  listen: restart zabbix-agent
   ansible.builtin.service:
     name: "{{ zabbix_service_name }}"
     state: restarted
