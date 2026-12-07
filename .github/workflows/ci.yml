@@ -1,0 +1,65 @@
+---
+name: CI
+"on": [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["20.04", "22.04"]
+    defaults:
+      run:
+        shell: bash
+        working-directory: zabbix_agent
+    env:
+      ANSIBLE_ROLES_PATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: zabbix_agent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Ansible and test dependencies
+        run: |
+          pip install 'ansible-core~=2.19.0' 'ansible-lint==25.9.2'
+          ansible-galaxy collection install community.docker:4.8.1
+      - name: Lint the role and playbooks
+        run: |
+          export ANSIBLE_INVENTORY="$RUNNER_TEMP/zabbix-inventory"
+          cat > "$ANSIBLE_INVENTORY" <<'EOF'
+          [all:vars]
+          ansible_connection=community.docker.docker
+          ansible_user=root
+          ansible_python_interpreter=/usr/bin/python3
+
+          [agent]
+          zabbix-role-test
+          EOF
+          printf 'ANSIBLE_INVENTORY=%s\n' "$ANSIBLE_INVENTORY" >> "$GITHUB_ENV"
+          ansible-lint
+      - name: Start an Ubuntu container with systemd
+        run: |
+          docker build --build-arg BASE_IMAGE=ubuntu:${{ matrix.ubuntu }} -t zabbix-role-systemd -f tests/Dockerfile tests
+          docker run -d --name zabbix-role-test --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock zabbix-role-systemd
+          timeout 30 bash -c 'until docker exec zabbix-role-test systemctl is-active --quiet multi-user.target; do sleep 1; done'
+      - name: Check installation and idempotence
+        run: |
+          ansible-playbook tests/converge.yml
+          before=$(docker exec zabbix-role-test systemctl show -p InvocationID --value zabbix-agent)
+          ansible-playbook tests/converge.yml | tee "$RUNNER_TEMP/zabbix-idempotence.log"
+          grep -E '^zabbix-role-test +: .*changed=0 .*failed=0' "$RUNNER_TEMP/zabbix-idempotence.log"
+          test "$before" = "$(docker exec zabbix-role-test systemctl show -p InvocationID --value zabbix-agent)"
+      - name: Verify configuration and service behavior
+        run: ansible-playbook tests/verify.yml
+      - name: Clean up the test container
+        if: always()
+        run: |
+          if docker container inspect zabbix-role-test >/dev/null 2>&1; then
+            docker rm -f zabbix-role-test
+          fi
