@@ -8,10 +8,12 @@ zabbix_repo_deb_url: >-
   https://repo.zabbix.com/zabbix/{{ zabbix_version }}/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_{{ zabbix_version }}+{{ zabbix_ubuntu_release }}_all.deb
 zabbix_apt_cache_valid_time: 3600
 
-# Servers (passive + active)
+# Legacy combined list, used when a mode-specific list is not set.
 zabbix_servers:
   - zabbix
   - zabbix-proxy
+zabbix_passive_servers: "{{ zabbix_servers }}"
+zabbix_active_servers: "{{ zabbix_servers }}"
 
 # Agent config
 zabbix_agent_conf: /etc/zabbix/zabbix_agentd.conf

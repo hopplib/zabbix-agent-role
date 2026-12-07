@@ -1,4 +1,18 @@
 ---
+- name: Validate Zabbix Agent inputs
+  ansible.builtin.assert:
+    that:
+      - zabbix_passive_servers is sequence and zabbix_passive_servers is not string and zabbix_passive_servers is not mapping
+      - zabbix_active_servers is sequence and zabbix_active_servers is not string and zabbix_active_servers is not mapping
+      - zabbix_passive_servers | length > 0 or zabbix_active_servers | length > 0
+      - zabbix_endpoints | reject('string') | list | length == 0
+      - zabbix_endpoints | reject('match', '[^\r\n]*\S[^\r\n]*\\Z') | list | length == 0
+      - zabbix_hostname is string and zabbix_hostname | length <= 2048
+      - zabbix_hostname is match('[A-Za-z0-9._ -]{1,128}(,[A-Za-z0-9._ -]{1,128})*\\Z')
+    fail_msg: Set at least one mode's server list with non-empty addresses and supply a valid Zabbix hostname.
+  vars:
+    zabbix_endpoints: "{{ (zabbix_passive_servers | list) + (zabbix_active_servers | list) }}"
+
 - name: Read the existing Zabbix Agent configuration
   ansible.builtin.slurp:
     src: "{{ zabbix_agent_conf }}"

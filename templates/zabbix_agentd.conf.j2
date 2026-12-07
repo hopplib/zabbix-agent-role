@@ -1,7 +1,15 @@
 {% set managed_parameters = ['Server', 'ServerActive', 'Hostname'] %}
+{% set managed_begin = '# BEGIN ANSIBLE MANAGED ZABBIX AGENT SETTINGS' %}
+{% set managed_end = '# END ANSIBLE MANAGED ZABBIX AGENT SETTINGS' %}
 {% set managed_line = '(?m)^[ \t]*(?:' ~ (managed_parameters | join('|')) ~ ')[ \t]*=[^\n]*(?:\n|$)' %}
-{% set unmanaged_config = zabbix_agent_config.content | b64decode | regex_replace(managed_line, '') %}
+{% set managed_block = '(?ms)^' ~ managed_begin ~ '\n.*?^' ~ managed_end ~ '(?:\n|$)' %}
+{% set unmanaged_config = zabbix_agent_config.content | b64decode | regex_replace(managed_block, '') | regex_replace(managed_line, '') %}
 {{ unmanaged_config ~ ('\n' if unmanaged_config and not unmanaged_config.endswith('\n') else '') -}}
-Server={{ zabbix_servers | join(',') }}
-ServerActive={{ zabbix_servers | join(',') }}
+{{ managed_begin }}
+Server={{ zabbix_passive_servers | join(',') }}
+ServerActive={{ zabbix_active_servers | join(',') }}
 Hostname={{ zabbix_hostname }}
+{% if not zabbix_passive_servers %}
+StartAgents=0
+{% endif %}
+{{ managed_end }}
