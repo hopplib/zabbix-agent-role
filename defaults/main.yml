@@ -1,10 +1,12 @@
 ---
 # Zabbix version
 zabbix_version: "6.0"
-zabbix_ubuntu_release: "ubuntu22.04"
+zabbix_ubuntu_release: "ubuntu{{ ansible_facts['distribution_version'] }}"
 
 # Repository
-zabbix_repo_deb_url: "https://repo.zabbix.com/zabbix/{{ zabbix_version }}/ubuntu/pool/main/z/zabbix-release/zabbix-release_{{ zabbix_version }}-4+{{ zabbix_ubuntu_release }}_all.deb"
+zabbix_repo_deb_url: >-
+  https://repo.zabbix.com/zabbix/{{ zabbix_version }}/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_{{ zabbix_version }}+{{ zabbix_ubuntu_release }}_all.deb
+zabbix_apt_cache_valid_time: 3600
 
 # Servers (passive + active)
 zabbix_servers:
@@ -22,4 +24,4 @@ zabbix_group: zabbix
 zabbix_dir_mode: "0755"
 
 # Hostname in agent config (defaults to system hostname)
-zabbix_hostname: "{{ ansible_hostname }}"
+zabbix_hostname: "{{ ansible_facts['hostname'] }}"
